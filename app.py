@@ -5,61 +5,111 @@ load_dotenv()
 api_key = os.getenv("YOUTUBE_API_KEY")
 
 youtube = build("youtube", "v3", developerKey=api_key)
-response = youtube.search().list( q= "vehementsinner", part = "snippet", type = "channel", maxResults = 1).execute()
-for item in response.get("items",[]):
+def get_channel(channel_name):
+    response = youtube.search().list( q= channel_name, part = "snippet", type = "channel", maxResults = 1).execute()
+    
+    item = response ["items"][0]
     channel_id = item["id"]["channelId"]
     channel_title = item["snippet"]["title"]
-    print(f"Channel ID: {channel_id}, Channel Title: {channel_title}")
-channel_response = youtube.channels().list(part="snippet,statistics,contentDetails", id=channel_id).execute()
-# print(channel_response)
-for item in channel_response.get("items", []):
-    channel_title = item["snippet"]["title"]
-    subscriber_count = item["statistics"]["subscriberCount"]
-    playlist_id = item["contentDetails"]["relatedPlaylists"]["uploads"]
-    view_count = item["statistics"]["viewCount"]
-    video_count = item["statistics"]["videoCount"]
-    
-    print(f"channel_title: {channel_title}, subscriber_count: {subscriber_count}, playlist_id: {playlist_id}, view_count: {view_count}, video_count:{video_count}")
+    return channel_id,channel_title
+channel_id, channel_title = get_channel("vehementsinner")
+def get_channel_details(channel_id):
+    channel_response = youtube.channels().list(part="snippet,statistics,contentDetails", id=channel_id).execute()
 
-    # print(item["contentDetails"])
-    
-playlist_response = youtube.playlistItems().list(
+    item = channel_response["items"][0]
+    return (item["snippet"]["title"],
+     item["statistics"]["subscriberCount"],
+     item["contentDetails"]["relatedPlaylists"]["uploads"],
+     item["statistics"]["viewCount"],
+     item["statistics"]["videoCount"]
+    )
+(
+    channel_title,
+    subscriber_count,
+    playlist_id,
+    view_count,
+    video_count
+) = get_channel_details(channel_id)
+
+def get_video_ids(playlist_id):     
+    playlist_response = youtube.playlistItems().list(
     part="snippet",
     playlistId=playlist_id,
     maxResults=10
-).execute()
+    ).execute()
 
-for item in playlist_response["items"]:
-    print(item["snippet"]["title"])
-# import json
-# print(json.dumps(playlist_response, indent=4))
-video_ids = []
+    # for item in playlist_response["items"]:
+        # print(item["snippet"]["title"])
 
-for item in playlist_response["items"]:
+    video_ids = []
 
-    title = item["snippet"]["title"]
+    for item in playlist_response["items"]:
 
-    video_id = item["snippet"]["resourceId"]["videoId"]
+        title = item["snippet"]["title"]
 
-    video_ids.append(video_id)
+        video_id = item["snippet"]["resourceId"]["videoId"]
 
-    print("Title:", title)
-    print("Video ID:", video_id)
-    print("-" * 40)
-stats_response = youtube.videos().list(
+        video_ids.append(video_id)
+
+        print("Title:", title)
+        print("Video ID:", video_id)
+        print("-" * 40)
+    return video_ids
+video_ids = get_video_ids(playlist_id)
+# print(video_ids)
+# print(type(video_ids))
+def get_channel_stats(video_ids):
+    stats_response = youtube.videos().list(
     part="statistics,snippet,liveStreamingDetails",
     id=",".join(video_ids)
-).execute()
+    ).execute()
 # print(stats_response)
-for item in stats_response.get("items", []):
-    title = item["snippet"]["title"]
-    view_count = item["statistics"]["viewCount"]
-    like_count = item["statistics"].get("likeCount", "N/A")
-    comment_count = item["statistics"].get("commentCount", "N/A")
-    live_streaming_details = item.get("liveStreamingDetails", {})
-    print(f"Title: {title}")
-    print(f"View Count: {view_count}")
-    print(f"Like Count: {like_count}")
-    print(f"Comment Count: {comment_count}")
-    print(f"Live Streaming Details: {live_streaming_details}")
-    print("-" * 40) 
+# day 3 create a video list, make a report on the videos best vs worst 
+    
+    return stats_response
+
+stats_response = get_channel_stats(video_ids)
+
+def analyze_video(stats_response):
+    videos = []
+    for item in stats_response.get("items", []):
+        title = item["snippet"]["title"]
+        views = int(item["statistics"]["viewCount"])
+        likes = int(item["statistics"].get("likeCount", 0))
+        comments = int(item["statistics"].get("commentCount", 0))
+        is_live = bool(item.get("liveStreamingDetails"))
+        videos.append({
+        "title": title,
+        "views": views,
+        "likes": likes,
+        "comments":comments,
+        "is_live": is_live
+        })
+    total_views = sum(video["views"] for video in videos)
+
+    average_views = total_views / len(videos)
+    print("Average Views:", round(average_views))
+    best_video = max(
+    videos,
+    key=lambda video: video["views"]
+    )
+    print(best_video["title"])
+    print(best_video["views"])
+    worst_video = min(
+    videos,
+    key=lambda video: video["views"]
+)
+    return videos,total_views, average_views, best_video, worst_video
+(videos, total_view, average_views, best_video, worst_video) = analyze_video(stats_response)
+
+def report():
+    print("\n===== CHANNEL REPORT =====")
+    print("Channel:", channel_title)    
+    print("Videos Analyzed:", len(videos))
+    print("Average Views:", round(average_views))
+    print("\nBest Video:")
+    print(best_video["title"])
+    print(best_video["views"])
+    print("\nWorst Video:")
+    print(worst_video["title"])
+    print(worst_video["views"])
