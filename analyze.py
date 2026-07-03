@@ -1,4 +1,4 @@
-def analyze_video(stats_response):
+def analyze_videos(stats_response):
     videos = []
     for item in stats_response.get("items", []):
         title = item["snippet"]["title"]
