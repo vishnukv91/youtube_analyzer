@@ -17,12 +17,9 @@ channel_id, channel_title = get_channel("vehementsinner")
 video_ids = get_video_ids(playlist_id)
 stats_response = get_channel_stats(video_ids)
 
-(videos, total_view, average_views, best_video, worst_video) = analyze_videos(stats_response)
+report = analyze_videos(stats_response,channel_title)
+
 
 print_report(
-    channel_title,
-    videos,
-    average_views,
-    best_video,
-    worst_video
+report
 )
