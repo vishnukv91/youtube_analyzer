@@ -8,12 +8,16 @@ def analyze_videos(stats_response, channel_title):
         likes = int(item["statistics"].get("likeCount", 0))
         comments = int(item["statistics"].get("commentCount", 0))
         is_live = bool(item.get("liveStreamingDetails"))
+        published_at = item["snippet"]["publishedAt"]
+        video_id = item["id"]
         videos.append({
         "title": title,
         "views": views,
         "likes": likes,
         "comments":comments,
-        "is_live": is_live
+        "is_live": is_live,
+        "published_at": published_at,
+        "video_id": video_id
         })
     total_views = sum(video["views"] for video in videos)
 

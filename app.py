@@ -23,3 +23,6 @@ report = analyze_videos(stats_response,channel_title)
 print_report(
 report
 )
+from report import print_report, export_csv
+print_report(report)
+export_csv(report)

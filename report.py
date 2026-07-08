@@ -15,3 +15,27 @@ def print_report(report):
     print("\nWorst Video:")
     print("Title:", report["worst_video"]["title"])
     print("Views:", report["worst_video"]["views"])
+import csv
+
+def export_csv(report, filename="channel_report.csv"):
+
+    with open(filename, "w", newline="", encoding="utf-8") as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=[
+                "title",
+                "views",
+                "likes",
+                "comments",
+                "is_live",
+                "video_id",
+                "published_at"
+            ]
+        )
+
+        writer.writeheader()
+
+        writer.writerows(report["videos"])
+
+    print(f"\nCSV exported successfully as '{filename}'")
