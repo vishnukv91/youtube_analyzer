@@ -30,7 +30,8 @@ def export_csv(report, filename="channel_report.csv"):
                 "comments",
                 "is_live",
                 "video_id",
-                "published_at"
+                "published_at",
+                "duration"
             ]
         )
 

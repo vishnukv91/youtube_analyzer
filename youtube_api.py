@@ -54,7 +54,7 @@ def get_video_ids(playlist_id):
 # print(type(video_ids))
 def get_channel_stats(video_ids):
     stats_response = youtube.videos().list(
-    part="statistics,snippet,liveStreamingDetails",
+    part="statistics,snippet,contentDetails,liveStreamingDetails",
     id=",".join(video_ids)
     ).execute()
 # print(stats_response)
