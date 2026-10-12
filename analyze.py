@@ -1,86 +1,70 @@
 import re
+from statistics import median
 
-
-def format_duration(duration):
-    hours = re.search(r"(\d+)H", duration)
-    minutes = re.search(r"(\d+)M", duration)
-    seconds = re.search(r"(\d+)S", duration)
-
-    hours = int(hours.group(1)) if hours else 0
-    minutes = int(minutes.group(1)) if minutes else 0
-    seconds = int(seconds.group(1)) if seconds else 0
-
-    parts = []
-
-    if hours:
-        parts.append(f"{hours}h")
-
-    if minutes:
-        parts.append(f"{minutes}m")
-
-    if seconds:
-        parts.append(f"{seconds}s")
-
-    return " ".join(parts)
-def analyze_videos(stats_response, channel_title):
-    videos = []
- 
-
-    for item in stats_response.get("items", []):
-        print(item["contentDetails"])
-        title = item["snippet"]["title"]
-        views = int(item["statistics"]["viewCount"])
-        likes = int(item["statistics"].get("likeCount", 0))
-        comments = int(item["statistics"].get("commentCount", 0))
-        is_live = bool(item.get("liveStreamingDetails"))
-        published_at = item["snippet"]["publishedAt"]
-        video_id = item["id"]
-        # duration = item["contentDetails"]["duration"]
-        duration = format_duration(item["contentDetails"]["duration"]
+DURATION_RE = re.compile(
+    r"P(?:(?P<days>\d+)D)?T?(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+)S)?"
 )
-        videos.append({
-        "title": title,
+
+
+def parse_duration(duration: str) -> int:
+    """Convert an ISO 8601 duration (e.g. 'PT1H2M3S') to total seconds."""
+    match = DURATION_RE.fullmatch(duration or "")
+    if not match:
+        return 0
+    parts = {k: int(v) for k, v in match.groupdict(default="0").items()}
+    return parts["days"] * 86400 + parts["hours"] * 3600 + parts["minutes"] * 60 + parts["seconds"]
+
+
+def format_duration(total_seconds: int) -> str:
+    hours, rem = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(rem, 60)
+    parts = [f"{hours}h" if hours else "", f"{minutes}m" if minutes else "", f"{seconds}s" if seconds else ""]
+    return " ".join(p for p in parts if p) or "0s"
+
+
+def parse_video(item: dict) -> dict:
+    stats = item.get("statistics", {})
+    views = int(stats.get("viewCount", 0))
+    likes = int(stats.get("likeCount", 0))
+    comments = int(stats.get("commentCount", 0))
+    duration_seconds = parse_duration(item["contentDetails"]["duration"])
+
+    return {
+        "video_id": item["id"],
+        "title": item["snippet"]["title"],
+        "published_at": item["snippet"]["publishedAt"],
         "views": views,
         "likes": likes,
-        "comments":comments,
-        "is_live": is_live,
-        "duration":duration,
-        "published_at": published_at,
-        "video_id": video_id
-        })
-    if not videos:
-        return {
+        "comments": comments,
+        "like_rate": likes / views if views else 0,
+        "comment_rate": comments / views if views else 0,
+        "was_live": "liveStreamingDetails" in item,
+        "duration_seconds": duration_seconds,
+        "duration": format_duration(duration_seconds),
+    }
+
+
+def analyze_videos(stats_response: dict, channel_title: str) -> dict:
+    videos = [parse_video(item) for item in stats_response.get("items", [])]
+
+    report = {
         "channel_title": channel_title,
-        "videos": [],
+        "videos": videos,
         "total_views": 0,
         "average_views": 0,
+        "median_views": 0,
         "best_video": None,
-        "worst_video": None
+        "worst_video": None,
     }
-    total_views = sum(video["views"] for video in videos)
+    if not videos:
+        return report
 
-    average_views = total_views / len(videos)
-    # print("Average Views:", round(average_views))
-    best_video = max(
-    videos,
-    key=lambda video: video["views"]
+    views = [v["views"] for v in videos]
+    report.update(
+        total_views=sum(views),
+        average_views=sum(views) / len(videos),
+        median_views=median(views),
+        best_video=max(videos, key=lambda v: v["views"]),
+        worst_video=min(videos, key=lambda v: v["views"]),
     )
-    # print(best_video["title"])
-    # print(best_video["views"])
-    worst_video = min(
-    videos,
-    key=lambda video: video["views"]
-)
-    report = {
-    "channel_title": channel_title,
-    "videos": videos,
-    "total_views": total_views,
-    "average_views": average_views,
-    "best_video": best_video,
-    "worst_video": worst_video
-    }
-
     return report
-
-    # return videos,total_views, average_views, best_video, worst_video
-

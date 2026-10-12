@@ -1,63 +1,95 @@
-from googleapiclient.discovery import build
-from dotenv import load_dotenv
 import os
+
+from dotenv import load_dotenv
+from googleapiclient.discovery import build
+
 load_dotenv()
-api_key = os.getenv("YOUTUBE_API_KEY")
+API_KEY = os.getenv("YOUTUBE_API_KEY")
+if not API_KEY:
+    raise RuntimeError("YOUTUBE_API_KEY is not set. Add it to your .env file.")
 
-youtube = build("youtube", "v3", developerKey=api_key)
-def get_channel(channel_name):
-    response = youtube.search().list( q= channel_name, part = "snippet", type = "channel", maxResults = 1).execute()
-    
-    item = response ["items"][0]
-    channel_id = item["id"]["channelId"]
-    channel_title = item["snippet"]["title"]
-    return channel_id,channel_title
+youtube = build("youtube", "v3", developerKey=API_KEY)
 
-def get_channel_details(channel_id):
-    channel_response = youtube.channels().list(part="snippet,statistics,contentDetails", id=channel_id).execute()
+PAGE_SIZE = 50  # API maximum for playlistItems.list and videos.list
 
-    item = channel_response["items"][0]
-    return (item["snippet"]["title"],
-     item["statistics"]["subscriberCount"],
-     item["contentDetails"]["relatedPlaylists"]["uploads"],
-     item["statistics"]["viewCount"],
-     item["statistics"]["videoCount"]
+
+def get_channel(channel_name: str):
+    """Return (channel_id, channel_title), or (None, None) if not found."""
+    name = channel_name.strip()
+    handle = name if name.startswith("@") else f"@{name}"
+
+    # Exact handle lookup: 1 quota unit
+    response = youtube.channels().list(part="snippet", forHandle=handle).execute()
+    items = response.get("items", [])
+    if items:
+        return items[0]["id"], items[0]["snippet"]["title"]
+
+    # Fallback to fuzzy search for display names: 100 quota units
+    response = youtube.search().list(
+        q=name, part="snippet", type="channel", maxResults=1
+    ).execute()
+    items = response.get("items", [])
+    if not items:
+        return None, None
+    return items[0]["id"]["channelId"], items[0]["snippet"]["title"]
+
+
+def get_channel_details(channel_id: str):
+    response = youtube.channels().list(
+        part="snippet,statistics,contentDetails", id=channel_id
+    ).execute()
+
+    items = response.get("items", [])
+    if not items:
+        raise ValueError(f"No channel found for id {channel_id}")
+
+    item = items[0]
+    stats = item.get("statistics", {})
+    return (
+        item["snippet"]["title"],
+        stats.get("subscriberCount"),  # None if the channel hides it
+        item["contentDetails"]["relatedPlaylists"]["uploads"],
+        stats.get("viewCount"),
+        stats.get("videoCount"),
     )
 
 
-def get_video_ids(playlist_id):     
-    playlist_response = youtube.playlistItems().list(
-    part="snippet",
-    playlistId=playlist_id,
-    maxResults=10
-    ).execute()
-
-    # for item in playlist_response["items"]:
-        # print(item["snippet"]["title"])
-
+def get_video_ids(playlist_id: str, max_videos: int = 200) -> list[str]:
+    """Collect video IDs from the uploads playlist, newest first."""
     video_ids = []
+    page_token = None
 
-    for item in playlist_response["items"]:
+    while len(video_ids) < max_videos:
+        response = youtube.playlistItems().list(
+            part="contentDetails",
+            playlistId=playlist_id,
+            maxResults=min(PAGE_SIZE, max_videos - len(video_ids)),
+            pageToken=page_token,
+        ).execute()
 
-        title = item["snippet"]["title"]
+        video_ids.extend(
+            item["contentDetails"]["videoId"] for item in response.get("items", [])
+        )
 
-        video_id = item["snippet"]["resourceId"]["videoId"]
+        page_token = response.get("nextPageToken")
+        if not page_token:
+            break
 
-        video_ids.append(video_id)
-
-        print("Title:", title)
-        print("Video ID:", video_id)
-        print("-" * 40)
     return video_ids
 
-# print(video_ids)
-# print(type(video_ids))
-def get_channel_stats(video_ids):
-    stats_response = youtube.videos().list(
-    part="statistics,snippet,contentDetails,liveStreamingDetails",
-    id=",".join(video_ids)
-    ).execute()
-# print(stats_response)
-# day 3 create a video list, make a report on the videos best vs worst 
-    
-    return stats_response
+
+def get_video_stats(video_ids: list[str]) -> dict:
+    """Fetch details for any number of videos, 50 IDs per request.
+
+    Returns {"items": [...]} so it plugs straight into analyze_videos.
+    """
+    items = []
+    for i in range(0, len(video_ids), PAGE_SIZE):
+        chunk = video_ids[i : i + PAGE_SIZE]
+        response = youtube.videos().list(
+            part="statistics,snippet,contentDetails,liveStreamingDetails",
+            id=",".join(chunk),
+        ).execute()
+        items.extend(response.get("items", []))
+
+    return {"items": items}
