@@ -1,7 +1,8 @@
 import os
 
 from dotenv import load_dotenv
-from googleapiclient.discovery import build
+from googleapiclient.discovery import build 
+from googleapiclient.errors import HttpError
 
 load_dotenv()
 API_KEY = os.getenv("YOUTUBE_API_KEY")
@@ -93,3 +94,33 @@ def get_video_stats(video_ids: list[str]) -> dict:
         items.extend(response.get("items", []))
 
     return {"items": items}
+def get_comments(video_id: str, max_comments: int = 100) -> list[str]:
+    """Fetch top-level comments for a video. Returns a list of comment texts."""
+    comments = []
+    page_token = None
+
+    while len(comments) < max_comments:
+        try:
+            response = youtube.commentThreads().list(
+                part="snippet",
+                videoId=video_id,
+                maxResults=min(100, max_comments - len(comments)),
+                order="relevance",
+                textFormat="plainText",
+                pageToken=page_token,
+            ).execute()
+        except HttpError as e:
+            # Comments disabled on this video returns a 403
+            if e.resp.status == 403:
+                return comments
+            raise
+
+        for item in response.get("items", []):
+            snippet = item["snippet"]["topLevelComment"]["snippet"]
+            comments.append(snippet["textDisplay"])
+
+        page_token = response.get("nextPageToken")
+        if not page_token:
+            break
+
+    return comments

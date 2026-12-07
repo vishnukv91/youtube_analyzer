@@ -3,9 +3,11 @@ import streamlit as st
 from googleapiclient.errors import HttpError
 
 from analyze import analyze_videos
+from sentiment import analyze_sentiment
 from youtube_api import (
     get_channel,
     get_channel_details,
+    get_comments,
     get_video_ids,
     get_video_stats,
 )
@@ -48,6 +50,13 @@ def load_report(handle: str, max_videos: int):
     return report
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_sentiment(video_id: str, max_comments: int):
+    """Fetch comments and classify them. Cached so reruns are instant."""
+    comments = get_comments(video_id, max_comments)
+    return analyze_sentiment(comments)
+
+
 def show_video(label: str, video: dict) -> None:
     st.subheader(label)
     st.write(video["title"])
@@ -55,6 +64,42 @@ def show_video(label: str, video: dict) -> None:
         f"{video['views']:,} views · {video['likes']:,} likes · "
         f"{video['duration']} · {video['published_at'][:10]}"
     )
+
+
+def show_sentiment(video: dict, max_comments: int) -> None:
+    """Show the sentiment chart and the individual comments for one video."""
+    try:
+        summary = load_sentiment(video["video_id"], max_comments)
+    except HttpError as e:
+        st.error(f"Could not fetch comments: {e}")
+        return
+
+    if summary["total"] == 0:
+        st.info("No comments found (they may be turned off).")
+        return
+
+    st.caption(f"Based on {summary['total']} top comments")
+
+    chart_df = pd.DataFrame(
+        {"share": [summary["percentages"][k] for k in ("positive", "neutral", "negative")]},
+        index=["positive", "neutral", "negative"],
+    )
+    st.bar_chart(chart_df, y="share")
+
+    with st.expander("See individual comments"):
+        results_df = pd.DataFrame(summary["results"])
+        results_df["uncertain"] = results_df["score"] < 0.6
+        st.dataframe(
+            results_df[["text", "label", "score", "uncertain"]],
+            column_config={
+                "text": "Comment",
+                "label": "Label",
+                "score": st.column_config.NumberColumn("Confidence", format="%.2f"),
+                "uncertain": "Low confidence",
+            },
+            hide_index=True,
+            use_container_width=True,
+        )
 
 
 st.title("🎥 YouTube Channel Analyzer")
@@ -84,6 +129,12 @@ if st.button("Analyze", type="primary"):
         st.error(f"Channel not found: {handle}")
         st.stop()
 
+    # Keep the report across reruns so later widgets don't wipe the page
+    st.session_state["report"] = report
+
+report = st.session_state.get("report")
+
+if report:
     st.header(report["channel_title"])
 
     if not report["videos"]:
@@ -102,6 +153,26 @@ if st.button("Analyze", type="primary"):
     with right:
         show_video("📉 Worst video", report["worst_video"])
 
+    # ---- Comment sentiment ----
+    st.subheader("💬 Comment sentiment")
+    run_sentiment = st.checkbox(
+        "Analyze comment sentiment for best and worst video "
+        "(the first run downloads the model, so it can take a while)"
+    )
+    max_comments = st.slider("Comments per video", 20, 200, 100, step=20)
+
+    if run_sentiment:
+        s_left, s_right = st.columns(2)
+        with s_left:
+            st.markdown("**Best video**")
+            with st.spinner("Analyzing comments..."):
+                show_sentiment(report["best_video"], max_comments)
+        with s_right:
+            st.markdown("**Worst video**")
+            with st.spinner("Analyzing comments..."):
+                show_sentiment(report["worst_video"], max_comments)
+
+    # ---- Charts and table ----
     df = pd.DataFrame(report["videos"])
     df["published_at"] = pd.to_datetime(df["published_at"])
 
