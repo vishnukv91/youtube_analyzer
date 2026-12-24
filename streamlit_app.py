@@ -116,13 +116,16 @@ if st.button("Analyze", type="primary"):
         with st.spinner("Fetching channel data..."):
             report = load_report(handle.strip(), max_videos)
     except HttpError as e:
-        if e.resp.status == 403:
+        status = e.resp.status
+        if status == 403:
             st.error("YouTube API quota exceeded or access denied. Try again tomorrow.")
+        elif status == 404:
+            st.error("Channel or playlist not found.")
         else:
-            st.error(f"YouTube API error: {e}")
+            st.error(f"YouTube API error (code {status}). Please try again.")
         st.stop()
-    except Exception as e:
-        st.error(f"Something went wrong: {e}")
+    except Exception:
+        st.error("Something went wrong. Please try again.")
         st.stop()
 
     if report is None:
