@@ -1,18 +1,25 @@
 import os
-
+import streamlit as st
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from googleapiclient.discovery import build 
 from googleapiclient.errors import HttpError
 
+
+
 load_dotenv()
 API_KEY = os.getenv("YOUTUBE_API_KEY")
 if not API_KEY:
-    raise RuntimeError("YOUTUBE_API_KEY is not set. Add it to your .env file.")
+    try:
+        API_KEY = st.secrets["YOUTUBE_API_KEY"]
+    except Exception:
+        API_KEY = None
+if not API_KEY:
+    raise RuntimeError("YOUTUBE_API_KEY is not set. Add it to your .env file or Streamlit Secrets.")
 
 youtube = build("youtube", "v3", developerKey=API_KEY)
 
 PAGE_SIZE = 50  # API maximum for playlistItems.list and videos.list
-
 
 def get_channel(channel_name: str):
     """Return (channel_id, channel_title), or (None, None) if not found."""
@@ -124,3 +131,52 @@ def get_comments(video_id: str, max_comments: int = 100) -> list[str]:
             break
 
     return comments
+def search_videos(query: str, region: str | None = "IN", days: int = 30,
+                  max_results: int = 20, event_type: str | None = None,
+                  language: str | None = None) -> dict:
+    """Top videos for a keyword in the last `days` days, with full stats.
+
+    region: a country code like "IN", or None for worldwide.
+    language: optional hint like "en" (YouTube treats it as a hint, not a filter).
+    event_type: None (all), "live" (live now), "completed" (past live streams).
+    Returns {"items": [...]} like get_video_stats.
+    """
+    published_after = (
+        datetime.now(timezone.utc) - timedelta(days=days)
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    params = dict(
+        q=query,
+        part="id",
+        type="video",
+        order="viewCount",
+        publishedAfter=published_after,
+        maxResults=min(max_results, 50),
+    )
+    if region:
+        params["regionCode"] = region
+    if language:
+        params["relevanceLanguage"] = language
+    if event_type:
+        params["eventType"] = event_type
+
+    response = youtube.search().list(**params).execute()
+    ids = [item["id"]["videoId"] for item in response.get("items", [])]
+
+    stats = get_video_stats(ids)
+    stats["items"].sort(key=lambda i: int(i["statistics"].get("viewCount", 0)), reverse=True)
+    return stats
+def get_channel_subscribers(channel_ids: list[str]) -> dict[str, int | None]:
+    """Map channel_id -> subscriber count (None if hidden). 1 quota unit per 50 channels."""
+    result = {}
+    unique_ids = list(dict.fromkeys(channel_ids))
+    for i in range(0, len(unique_ids), PAGE_SIZE):
+        chunk = unique_ids[i : i + PAGE_SIZE]
+        response = youtube.channels().list(
+            part="statistics", id=",".join(chunk)
+        ).execute()
+        for item in response.get("items", []):
+            stats = item.get("statistics", {})
+            count = stats.get("subscriberCount")
+            result[item["id"]] = None if stats.get("hiddenSubscriberCount") else int(count or 0)
+    return result
