@@ -61,19 +61,23 @@ def get_channel_details(channel_id: str):
         stats.get("videoCount"),
     )
 
-
 def get_video_ids(playlist_id: str, max_videos: int = 200) -> list[str]:
     """Collect video IDs from the uploads playlist, newest first."""
     video_ids = []
     page_token = None
 
     while len(video_ids) < max_videos:
-        response = youtube.playlistItems().list(
-            part="contentDetails",
-            playlistId=playlist_id,
-            maxResults=min(PAGE_SIZE, max_videos - len(video_ids)),
-            pageToken=page_token,
-        ).execute()
+        try:
+            response = youtube.playlistItems().list(
+                part="contentDetails",
+                playlistId=playlist_id,
+                maxResults=min(PAGE_SIZE, max_videos - len(video_ids)),
+                pageToken=page_token,
+            ).execute()
+        except HttpError as e:
+            if e.resp.status == 404:  # empty or missing uploads playlist
+                return video_ids
+            raise
 
         video_ids.extend(
             item["contentDetails"]["videoId"] for item in response.get("items", [])
